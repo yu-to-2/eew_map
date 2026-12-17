@@ -42,6 +42,11 @@ button[disabled]{opacity:.45;cursor:default}
 .chips{display:flex;flex-wrap:wrap;gap:6px}
 .chip{padding:3px 10px;border-radius:999px;font-size:13px;border:1px solid var(--line);background:var(--chip);color:var(--fg)}
 .chip[aria-pressed="true"]{background:var(--sel);border-color:var(--sel);color:var(--sel-fg);font-weight:600}
+.epf{display:flex;flex-wrap:wrap;gap:8px;align-items:end;border-top:1px solid var(--line);padding-top:8px}
+.epf label{display:grid;gap:3px;font-size:12px;flex:1 1 110px;min-width:0}
+.epf input{font:inherit;font-size:16px;color:var(--fg);background:var(--chip);border:1px solid var(--line);border-radius:4px;padding:6px 9px;min-width:0;width:100%}
+#epmsg{font-size:12px;color:var(--muted);flex-basis:100%}
+#epmsg:empty{display:none}
 .note{font-size:12px;color:var(--muted)}
 #toast{position:fixed;left:50%;bottom:calc(16px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--accent);color:var(--accent-fg);padding:8px 14px;border-radius:4px;font-size:13px;opacity:0;pointer-events:none;transition:opacity .2s;max-width:90vw}
 #toast.on{opacity:1}
@@ -72,6 +77,12 @@ button[disabled]{opacity:.45;cursor:default}
           <button id="savepng" class="primary" type="button">PNGで保存</button>
         </div>
       </div>
+      <form class="epf" id="epf" novalidate>
+        <label>震源の緯度（北緯）<input id="lat" inputmode="decimal" placeholder="38.1"></label>
+        <label>震源の経度（東経）<input id="lon" inputmode="decimal" placeholder="142.9"></label>
+        <div class="btns"><button class="primary">震源を表示</button><button type="button" id="epdel">震源を消す</button></div>
+        <div id="epmsg" role="status"></div>
+      </form>
     </div>
     <div class="panel" id="panel"></div>
   </div>
@@ -128,12 +139,35 @@ function render(){
 }
 document.getElementById('clear').onclick=()=>{sel.clear();render()};
 function toast(m){const t=document.getElementById('toast');t.textContent=m;t.classList.add('on');clearTimeout(toast.h);toast.h=setTimeout(()=>t.classList.remove('on'),2200)}
+const epPos=(a,o)=>[36.36223*o-4181.613,-34.60023*a+1591.769];
+function epSVG(){
+  if(!EP)return '';
+  const [x,y]=epPos(EP[0],EP[1]),d='M-15-15L15 15M-15 15L15-15';
+  return '<g transform="translate('+x.toFixed(1)+' '+y.toFixed(1)+')" fill="none" stroke-linecap="square"><path d="'+d+'" stroke="#FFFF00" stroke-width="12"/><path d="'+d+'" stroke="#e60012" stroke-width="7"/></g>\n';
+}
+let EP=null;
+try{const v=JSON.parse(localStorage.eewEp||'null');if(Array.isArray(v)&&v.length==2&&v.every(Number.isFinite))EP=v}catch(e){}
+const epG=document.createElementNS(NS,'g');epG.setAttribute('pointer-events','none');svg.appendChild(epG);
+const $i=id=>document.getElementById(id);
+function setEp(v){EP=v;epG.innerHTML=epSVG();try{localStorage.eewEp=JSON.stringify(EP)}catch(e){}}
+if(EP){$i('lat').value=EP[0];$i('lon').value=EP[1];epG.innerHTML=epSVG()}
+const num=id=>{const t=$i(id).value.normalize('NFKC').replace(/[°度NE\s]/gi,'');return t?Number(t):NaN};
+$i('epf').onsubmit=e=>{
+  e.preventDefault();
+  const a=num('lat'),o=num('lon'),m=$i('epmsg');
+  if(!(a>=-90&&a<=90)){m.textContent='緯度は -90〜90 の数字で入力してください（例: 38.1）';return}
+  if(!(o>=-180&&o<=180)){m.textContent='経度は -180〜180 の数字で入力してください（例: 142.9）';return}
+  const [x,y]=epPos(a,o);
+  if(x<0||x>1600||y<0||y>900){m.textContent='その位置はこの地図の範囲外です。';return}
+  setEp([a,o]);m.textContent='震源を表示しました（北緯'+a+'度、東経'+o+'度）';
+};
+$i('epdel').onclick=()=>{setEp(null);$i('lat').value=$i('lon').value='';$i('epmsg').textContent='震源を消しました。'};
 function exportSVG(){
   const sorted=AREAS.filter(a=>!sel.has(a.id)).concat(AREAS.filter(a=>sel.has(a.id)));
   let s='<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900">\n';
   s+='<rect width="1600" height="900" fill="'+C.sea+'"/>\n';
   sorted.forEach(a=>{s+='<path id="'+a.id+'" d="'+a.d+'" fill="'+(sel.has(a.id)?C.sel:C.land)+'" stroke="'+C.line+'" stroke-width="0.45" stroke-linejoin="round"/>\n'});
-  return s+'</svg>\n';
+  return s+epSVG()+'</svg>\n';
 }
 function fname(ext){
   const n=AREAS.filter(a=>sel.has(a.id)).map(a=>a.id);
